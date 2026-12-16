@@ -62,8 +62,14 @@ defmodule BEAMNotifyTest do
   test "capturing environment variables", context do
     pid = start_supervised!(beam_notify_child_spec(context, report_env: true))
 
-    {"This is set_env.sh\n", 0} =
-      System.cmd("/bin/sh", ["test/support/set_env.sh"], env: BEAMNotify.env(pid))
+    # System.cmd/3's :env option adds to the inherited environment, and
+    # BEAMNotify sends the whole environment. CI environments can be larger
+    # than the default 8 KB receive buffer, so unset the inherited variables
+    # by setting them to nil.
+    unset_env = for {key, _value} <- System.get_env(), into: %{}, do: {key, nil}
+    env = Map.merge(unset_env, BEAMNotify.env(pid))
+
+    {"This is set_env.sh\n", 0} = System.cmd("/bin/sh", ["test/support/set_env.sh"], env: env)
 
     assert_receive {[], %{"TEST_ENV_VAR" => "42"}}
   end
